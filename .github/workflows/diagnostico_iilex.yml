@@ -6,6 +6,10 @@ on:
         description: Data (AAAA-MM-DD)
         required: true
         type: string
+      acoes:
+        description: Valores do filtro de ação separados por barra vertical
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -30,6 +34,7 @@ jobs:
       - name: Diagnosticar partições do usuário sem nome
         env:
           DIA: ${{ inputs.dia }}
+          ACOES: ${{ inputs.acoes }}
           IILEX_MAX_CHAMADAS: '80'
           IILEX_USERNAME: ${{ secrets.IILEX_USERNAME }}
           IILEX_PASSWORD: ${{ secrets.IILEX_PASSWORD }}

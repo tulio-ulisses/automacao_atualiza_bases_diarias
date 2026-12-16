@@ -39,7 +39,7 @@ def main():
     pagina = f.pedir(lambda: f.s.get(api.URL_PAGINA_AUDITORIA, timeout=60))
     html = pagina.text
     print("selects:", re.findall(r'<select[^>]*(?:id|name)="([^"]+)"', html, re.I))
-    acoes = opcoes(html, "acao")
+    acoes = [x for x in os.getenv("ACOES", "").split("|") if x] or opcoes(html, "acao")
     modulos = opcoes(html, "modulo")
     print("acoes:", acoes if acoes is None else acoes[:40])
     print("modulos:", None if modulos is None else (len(modulos), modulos[:60]))
