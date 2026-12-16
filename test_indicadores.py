@@ -159,51 +159,34 @@ class GlobalCom500(unittest.TestCase):
         self.assertEqual(p.total_global(f, D)[0::2], (2, False))
         f.consultar.assert_called_once_with(D)
 
-    def test_coleta_agrupa_e_confere_total_global(self):
-        us = usuarios(2)
-        todos = [reg(1, ""), reg(2, "u1"), reg(3, "u2")]
-        respostas = iter(
-            [
-                api.ErroHTTP500Temporario(),  # global
-                (3, todos[:1]),  # total com limite 1
-                api.ErroHTTP500Temporario(),  # limite exato
-                api.ErroHTTP500Temporario(),  # todos os usuários
-                api.ErroHTTP500Temporario(),  # "-" isolado
-                (1, [reg(1, "")]),  # "-" com limite 1 (total 1)
-                (2, [reg(2, "u1"), reg(3, "u2")]),  # demais usuários
-            ]
-        )
+    def _seq(self, itens):
+        it = iter(itens)
 
         def resp(*a, **k):
-            r = next(respostas)
+            r = next(it)
             if isinstance(r, Exception):
                 raise r
             return r
 
+        return resp
+
+    def test_coleta_agrupa_e_confere_total_global(self):
+        e = api.ErroHTTP500Temporario()
+        todos = [reg(1, ""), reg(2, "u1"), reg(3, "u2")]
         f = Mock()
-        f.usuarios.return_value = us
-        f.consultar.side_effect = resp
+        f.usuarios.return_value = usuarios(2)
+        f.consultar.side_effect = self._seq(
+            [e, (3, todos[:1]), e, (2, todos[1:]), (1, todos[:1])]
+        )
         self.assertEqual(len(p.coletar(f, D, "geral", None)), 3)
 
     def test_coleta_agrupada_com_total_diferente_falha(self):
-        us = usuarios(1)
-        respostas = iter(
-            [
-                api.ErroHTTP500Temporario(), (5, [reg(1, "")]), api.ErroHTTP500Temporario(),
-                api.ErroHTTP500Temporario(), api.ErroHTTP500Temporario(),
-                (1, [reg(1, "")]), (1, [reg(2, "u1")]),
-            ]
-        )
-
-        def resp(*a, **k):
-            r = next(respostas)
-            if isinstance(r, Exception):
-                raise r
-            return r
-
+        e = api.ErroHTTP500Temporario()
         f = Mock()
-        f.usuarios.return_value = us
-        f.consultar.side_effect = resp
+        f.usuarios.return_value = usuarios(1)
+        f.consultar.side_effect = self._seq(
+            [e, (5, [reg(1, "")]), e, (1, [reg(2, "u1")]), (1, [reg(1, "")])]
+        )
         with self.assertRaises(v.Inconsistente):
             p.coletar(f, D, "geral", None)
 
@@ -228,6 +211,74 @@ class SemRepeticaoEmGrupos(unittest.TestCase):
             with self.assertRaises(api.ErroHTTP500Temporario):
                 f.pedir(op)
         self.assertEqual(op.call_count, 2)
+
+
+class NaoInformadoPorAcao(unittest.TestCase):
+    U = {"id": "-", "nome": "[Não informado]"}
+
+    def resp(self, itens):
+        it = iter(itens)
+
+        def f(*a, **k):
+            r = next(it)
+            if isinstance(r, Exception):
+                raise r
+            return r
+
+        m = Mock()
+        m.consultar.side_effect = f
+        return m
+
+    def test_fecha_pelo_total_esperado(self):
+        e = api.ErroHTTP500Temporario()
+        f = self.resp([e, e, (0, []), (2, [reg(1, ""), reg(2, "")]), ])
+        # 1) "-" limite 1000 -> 500 ; 2) limite 1 -> 500 ; ações: A=0, B=2
+        regs = v.nao_informado_esperado(f, D, self.U, 2, ["A", "B", "C"])
+        self.assertEqual(len(regs), 2)
+        self.assertEqual(f.consultar.call_count, 4)  # para ao fechar o esperado
+
+    def test_nao_fecha_o_total(self):
+        e = api.ErroHTTP500Temporario()
+        f = self.resp([e, e, (1, [reg(1, "")]), (0, [])])
+        with self.assertRaises(v.Inconsistente):
+            v.nao_informado_esperado(f, D, self.U, 5, ["A", "B"])
+
+    def test_particao_defeituosa_nao_vira_zero(self):
+        e = api.ErroHTTP500Temporario()
+        f = self.resp([e, e, e, e])  # "-" 500, 500; ação A 500, 500
+        with self.assertRaises(api.ErroHTTP500Temporario):
+            v.nao_informado_esperado(f, D, self.U, 3, ["A"])
+
+    def test_particoes_sobrepostas_falham(self):
+        e = api.ErroHTTP500Temporario()
+        f = self.resp([e, e, (1, [reg(1, "")]), (1, [reg(1, "")])])
+        with self.assertRaises(v.Inconsistente):
+            v.nao_informado_esperado(f, D, self.U, 2, ["A", "B"])
+
+    def test_sem_500_usa_consulta_normal(self):
+        regs = [reg(1, ""), reg(2, "")]
+        f = self.resp([(2, regs[:1]), (2, regs)])
+        self.assertEqual(v.nao_informado_esperado(f, D, self.U, 2, ["A"]), regs)
+
+    def test_coleta_separa_nao_informado_e_confere_global(self):
+        us = usuarios(1)  # "-" e "1"
+        e = api.ErroHTTP500Temporario()
+        f = self.resp(
+            [
+                e, (3, [reg(0)]), e,  # global: 500, limite 1, limite exato 500
+                (2, [reg(2, "u1"), reg(3, "u1")]),  # demais usuários
+                e, e,  # "-" 1000 e limite 1: 500
+                (1, [reg(1, "")]),  # ação A
+            ]
+        )
+        f.usuarios = Mock(return_value=us)
+        regs = p.coletar(f, D, "geral", None)
+        self.assertEqual(len(regs), 3)
+
+    def test_acoes_conhecidas_carregam(self):
+        a = p.acoes_conhecidas()
+        self.assertGreater(len(a), 30)
+        self.assertIn("Inclusão de histórico via publicação automática", a)
 
 
 class Janela(unittest.TestCase):
