@@ -69,7 +69,7 @@ begin
    if exists(select from pausa where ate>now()) then raise exception 'pausa'; end if;
    if d is null then
      select b.dia into d from cobertura b left join cargas c on c.dia=b.dia and c.escopo=e
-     where not b.completa and b.dia>=coalesce((p->>'janela_ini')::date,date '2026-01-01')
+     where not b.completa and b.dia>=coalesce((p->>'janela_ini')::date,date '2026-06-01')
      and b.dia<=coalesce((p->>'janela_fim')::date,date '9999-12-31')
      and (c.estado is null or (c.estado='erro' and c.atualizado<now()-interval '3 hours') or c.tentativa=k or
           (c.estado='executando' and c.atualizado<now()-interval '50 minutes'))
