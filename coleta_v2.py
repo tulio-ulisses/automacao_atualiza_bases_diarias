@@ -176,15 +176,17 @@ def nao_informado_esperado(fonte, dia, usuario, esperado, acoes):
         return regs
     except api.ErroHTTP500Temporario:
         pass
-    regs, vistos = [], set()
+    regs, vistos, falhas = [], set(), []
     for i, acao in enumerate(acoes):
         try:
             particao = particao_acao(fonte, dia, usuario, acao)
         except api.ErroHTTP500Temporario:
-            print(f"DIAGNOSTICO 500: acao #{i} {acao!r} falhou mesmo com limite 1 em {dia}", flush=True)
-            raise Irrecuperavel(
-                f"IRRECUPERAVEL sem_nome acao#{i} coletados={len(regs)} esperado={esperado}"
-            )
+            # Partição que responde 500 não impede as demais: se a soma das outras
+            # fechar com o total esperado, ela não tinha registros (partições são
+            # disjuntas porque o filtro é exato); se não fechar, a data é irrecuperável.
+            print(f"DIAGNOSTICO 500: acao #{i} falhou mesmo com limite 1 em {dia}", flush=True)
+            falhas.append(i)
+            continue
         for r in particao:
             c = api.canonicalizar(r)
             if c in vistos:
@@ -195,6 +197,10 @@ def nao_informado_esperado(fonte, dia, usuario, esperado, acoes):
             raise Inconsistente("nao informado excede o esperado")
         if len(regs) == esperado:
             return regs
+    if falhas:
+        raise Irrecuperavel(
+            f"IRRECUPERAVEL sem_nome acoes_500={falhas[:6]} coletados={len(regs)} esperado={esperado}"
+        )
     raise Inconsistente("nao informado por acao nao fecha o total")
 
 
