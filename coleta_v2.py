@@ -39,6 +39,9 @@ class Fonte:
         self.logada = False
         self.chamadas = 0
         self.limite_chamadas = int(os.getenv("IILEX_MAX_CHAMADAS") or 32)
+        # Na coleta por grupos um 500 é determinístico (conjunto com registro
+        # problemático): não repete, divide. A conferência dos totais continua valendo.
+        self.agrupando = False
 
     def pedir(self, operacao):
         for tentativa in range(2):
@@ -60,7 +63,9 @@ class Fonte:
                 api.ErroServidorTemporario,
             ) as exc:
                 print(etapa, type(exc).__name__, self.chamadas)
-                if tentativa:
+                if tentativa or (
+                    self.agrupando and isinstance(exc, api.ErroHTTP500Temporario)
+                ):
                     raise
             except Exception as exc:
                 print(etapa, type(exc).__name__, self.chamadas)
@@ -143,9 +148,9 @@ def geral(fonte, dia, usuarios, raiz=True):
         if raiz:
             raise
         if len(usuarios) == 1:
-            if str(usuarios[0]["id"]) == "-":
-                return nao_informado(fonte, dia, usuarios[0])
-            raise
+            # Mesmo recurso do usuário sem nome: total com limite 1 e depois limite
+            # exato, com conferência. Nunca assume zero quando o iiLex falha.
+            return nao_informado(fonte, dia, usuarios[0])
         return dividir(fonte, dia, usuarios)
     if total <= 1000:
         if len(regs) != total:
