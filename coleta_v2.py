@@ -70,13 +70,15 @@ class Fonte:
         def filtro():
             r = self.s.get(api.URL_PAGINA_AUDITORIA, timeout=60)
             api.validar_http(r)
-            if r.history or 'type="password"' in r.text.lower():
-                raise api.ErroAutenticacao()
             p = api.ParserUsuarios()
             p.feed(r.text)
-            if not p.usuarios:
-                raise ListaAusente()
-            return p.usuarios
+            if p.usuarios:
+                # A lista de usuários só existe na página autenticada. Um campo de
+                # senha em outro ponto da página (ex.: troca de senha) não é logout.
+                return p.usuarios
+            if r.history or 'type="password"' in r.text.lower():
+                raise api.ErroAutenticacao()
+            raise ListaAusente()
 
         return self.pedir(filtro)
 
