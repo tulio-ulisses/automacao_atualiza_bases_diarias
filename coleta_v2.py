@@ -148,9 +148,9 @@ def geral(fonte, dia, usuarios, raiz=True):
         if raiz:
             raise
         if len(usuarios) == 1:
-            if str(usuarios[0]["id"]) == "-":
-                return nao_informado(fonte, dia, usuarios[0])
-            raise
+            # Mesmo recurso do usuário sem nome: total com limite 1 e depois limite
+            # exato, com conferência. Nunca assume zero quando o iiLex falha.
+            return nao_informado(fonte, dia, usuarios[0])
         return dividir(fonte, dia, usuarios)
     if total <= 1000:
         if len(regs) != total:

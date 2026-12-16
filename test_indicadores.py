@@ -58,8 +58,13 @@ class Fallback500(unittest.TestCase):
         regs = v.geral(f, D, us, False)
         self.assertEqual(len(regs), 2)
 
-    def test_500_em_usuario_comum_nao_vira_zero(self):
-        f = self.fonte([api.ErroHTTP500Temporario()])
+    def test_500_em_usuario_comum_usa_limite_exato_e_confere(self):
+        regs = [reg(1, "u7"), reg(2, "u7")]
+        f = self.fonte([api.ErroHTTP500Temporario(), (2, regs[:1]), (2, regs)])
+        self.assertEqual(v.geral(f, D, [{"id": "7", "nome": "u7"}], False), regs)
+
+    def test_500_em_usuario_comum_nunca_vira_zero(self):
+        f = self.fonte([api.ErroHTTP500Temporario(), api.ErroHTTP500Temporario()])
         with self.assertRaises(api.ErroHTTP500Temporario):
             v.geral(f, D, [{"id": "7", "nome": "u7"}], False)
 
