@@ -27,6 +27,10 @@ class Inconsistente(Exception):
     pass
 
 
+class Irrecuperavel(Inconsistente):
+    """Defeito do iiLex (HTTP 500 mesmo isolando o menor conjunto possível)."""
+
+
 class ListaAusente(api.ErroServidorTemporario):
     pass
 
@@ -173,8 +177,15 @@ def nao_informado_esperado(fonte, dia, usuario, esperado, acoes):
     except api.ErroHTTP500Temporario:
         pass
     regs, vistos = [], set()
-    for acao in acoes:
-        for r in particao_acao(fonte, dia, usuario, acao):
+    for i, acao in enumerate(acoes):
+        try:
+            particao = particao_acao(fonte, dia, usuario, acao)
+        except api.ErroHTTP500Temporario:
+            print(f"DIAGNOSTICO 500: acao #{i} {acao!r} falhou mesmo com limite 1 em {dia}", flush=True)
+            raise Irrecuperavel(
+                f"IRRECUPERAVEL sem_nome acao#{i} coletados={len(regs)} esperado={esperado}"
+            )
+        for r in particao:
             c = api.canonicalizar(r)
             if c in vistos:
                 raise Inconsistente("particoes por acao se sobrepoem")

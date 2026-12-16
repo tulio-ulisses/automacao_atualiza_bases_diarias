@@ -6,6 +6,10 @@ on:
         description: Máximo de datas nesta rodada
         default: '10'
         type: string
+      janela_recente_dias:
+        description: Dias recentes deixados para a coleta diária (0 = recuperar até ontem)
+        default: '14'
+        type: string
       max_minutos:
         description: Tempo máximo para iniciar novas datas
         default: '240'
@@ -39,7 +43,8 @@ jobs:
           MODO: recuperar
           ESCOPO: geral
           RECUPERACAO_HISTORICA: 'sim'
-          JANELA_RECENTE_DIAS: '14'
+          FALHAS_TOLERADAS: '25'
+          JANELA_RECENTE_DIAS: ${{ inputs.janela_recente_dias || '14' }}
           MAX_DATAS: ${{ inputs.max_datas || '10' }}
           MAX_MINUTOS: ${{ inputs.max_minutos || '240' }}
           IILEX_MAX_CHAMADAS: '400'

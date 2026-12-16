@@ -71,7 +71,7 @@ begin
      select b.dia into d from cobertura b left join cargas c on c.dia=b.dia and c.escopo=e
      where not b.completa and b.dia>=coalesce((p->>'janela_ini')::date,date '2026-06-01')
      and b.dia<=coalesce((p->>'janela_fim')::date,date '9999-12-31')
-     and (c.estado is null or (c.estado='erro' and c.atualizado<now()-interval '3 hours') or c.tentativa=k or
+     and (c.estado is null or (c.estado='erro' and c.atualizado<now()-case when c.erro like 'IRRECUPERAVEL%' then interval '3 days' else interval '3 hours' end) or c.tentativa=k or
           (c.estado='executando' and c.atualizado<now()-interval '50 minutes'))
      order by coalesce(c.tentativa=k,false) desc, c.atualizado nulls first,b.dia desc limit 1;
    end if;

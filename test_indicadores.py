@@ -246,8 +246,15 @@ class NaoInformadoPorAcao(unittest.TestCase):
     def test_particao_defeituosa_nao_vira_zero(self):
         e = api.ErroHTTP500Temporario()
         f = self.resp([e, e, e, e])  # "-" 500, 500; ação A 500, 500
-        with self.assertRaises(api.ErroHTTP500Temporario):
+        with self.assertRaises(v.Irrecuperavel):
             v.nao_informado_esperado(f, D, self.U, 3, ["A"])
+
+    def test_particao_defeituosa_e_irrecuperavel_com_diagnostico(self):
+        e = api.ErroHTTP500Temporario()
+        f = self.resp([e, e, (1, [reg(1, "")]), e, e])
+        with self.assertRaises(v.Irrecuperavel) as c:
+            v.nao_informado_esperado(f, D, self.U, 4, ["A", "B"])
+        self.assertIn("IRRECUPERAVEL sem_nome acao#1 coletados=1 esperado=4", str(c.exception))
 
     def test_particoes_sobrepostas_falham(self):
         e = api.ErroHTTP500Temporario()

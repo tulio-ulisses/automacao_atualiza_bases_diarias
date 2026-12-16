@@ -180,7 +180,9 @@ def tarefa(sb, f, dia, e, inicio):
     except Exception as erro:
         ate = v.pausa(erro).isoformat() if isinstance(erro, api.LimiteIILEX) else None
         motivo = type(erro).__name__
-        if isinstance(erro, v.Inconsistente):
+        if isinstance(erro, v.Irrecuperavel):
+            motivo = str(erro)
+        elif isinstance(erro, v.Inconsistente):
             motivo += " " + str(erro)
         rpc(sb, "erro", **args, motivo=motivo, ate=ate)
         print("::error::", d, e, motivo)
@@ -205,7 +207,7 @@ def main():
     max_datas = 1 if dia else int(os.getenv("MAX_DATAS") or 3)
     max_min = int(os.getenv("MAX_MINUTOS") or 0)
     parar_chamadas = int(os.getenv("PARAR_APOS_CHAMADAS") or 22)
-    toleradas = 3 if os.getenv("RECUPERACAO_HISTORICA") == "sim" else 0
+    toleradas = int(os.getenv("FALHAS_TOLERADAS") or 3) if os.getenv("RECUPERACAO_HISTORICA") == "sim" else 0
     falhas = 0
     inicio_execucao = time.monotonic()
     try:
