@@ -56,6 +56,21 @@ class Transporte(unittest.TestCase):
             self.f.consultar(D)
         self.f.s.post.assert_called_once()
 
+    def test_pausa_particao(self):
+        self.r.status_code = 429
+        self.r.headers = {"Retry-After": "7200"}
+        with self.assertRaises(v.api.LimiteIILEX) as resultado:
+            v.coletar_escopo(
+                self.f, D, [{"id": "1"}], G["operacional"], v.api.construir_linha
+            )
+        self.assertGreater(
+            (
+                v.pausa(resultado.exception) - v.datetime.now(v.timezone.utc)
+            ).total_seconds(),
+            7190,
+        )
+        self.f.s.post.assert_called_once()
+
     def test_limite(self):
         for status in (401, 403, 429):
             self.r.status_code = status
