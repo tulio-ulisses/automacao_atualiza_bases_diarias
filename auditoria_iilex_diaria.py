@@ -74,6 +74,10 @@ class ErroServidor(Exception):
     pass
 
 
+class LimiteIILEX(ErroServidor):
+    pass
+
+
 class ErroServidorTemporario(ErroServidor):
     """Erro HTTP 5xx ou de transporte que admite uma nova tentativa limitada."""
     pass
@@ -197,10 +201,7 @@ def criar_sessao_http():
 
 def validar_http(resposta):
     if resposta.status_code == 429:
-        raise ErroServidor(
-            "IILEX respondeu HTTP 429. "
-            "Execução interrompida por segurança."
-        )
+        raise LimiteIILEX(resposta.headers.get("Retry-After", ""))
 
     if resposta.status_code == 500:
         raise ErroHTTP500Temporario(
@@ -416,19 +417,15 @@ def interpretar_resposta(
             or "IILEX invalidou a sessão."
         )
 
+    if dados.get("sucesso") is False or dados.get("erro"):
+        raise RuntimeError("Falha informada pelo iiLex.")
     if "total" not in dados:
         raise RuntimeError(
             "Resposta inesperada da Auditoria: "
             f"{dados}"
         )
 
-    resultados = dados.get(
-        "resultados",
-        [],
-    )
-
-    if resultados is None:
-        resultados = []
+    resultados = dados.get("resultados")
 
     if not isinstance(
         resultados,
@@ -443,23 +440,16 @@ def interpretar_resposta(
         "total"
     )
 
-    if total_bruto in (
-        None,
-        "",
-    ):
-        if resultados:
-            raise RuntimeError(
-                "IILEX retornou total vazio "
-                "mas trouxe resultados."
-            )
-
-        total = 0
-
+    # Ausência de contador não prova ausência de eventos. Falhar fechado.
+    if total_bruto is None or total_bruto == "" or isinstance(total_bruto, bool):
+        raise RuntimeError("Contador IILEX ausente ou invalido; nao presumir zero.")
+    if not isinstance(total_bruto, (int, str)):
+        raise RuntimeError("Contador IILEX deve ser inteiro explicito.")
     else:
         try:
-            total = int(
-                total_bruto
-            )
+            total = int(total_bruto)
+            if total < 0:
+                raise ValueError("total negativo")
 
         except (
             TypeError,
@@ -1405,3 +1395,4 @@ def executar():
 
 if __name__ == "__main__":
     executar()
+
