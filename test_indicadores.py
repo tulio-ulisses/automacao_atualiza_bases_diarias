@@ -129,7 +129,7 @@ class GlobalCom500(unittest.TestCase):
         regs = [reg(i) for i in range(3)]
         f = Mock()
         f.consultar.side_effect = [api.ErroHTTP500Temporario(), (3, regs[:1]), (3, regs)]
-        self.assertEqual(p.total_global(f, D), (3, regs))
+        self.assertEqual(p.total_global(f, D), (3, regs, False))
         self.assertEqual(f.consultar.call_args_list[2].args, (D, None, 3))
 
     def test_500_global_total_divergente(self):
@@ -141,13 +141,66 @@ class GlobalCom500(unittest.TestCase):
     def test_500_global_acima_do_limite_segue_para_grupos(self):
         f = Mock()
         f.consultar.side_effect = [api.ErroHTTP500Temporario(), (1500, [reg(0)])]
-        self.assertEqual(p.total_global(f, D)[0], 1500)
+        self.assertEqual(p.total_global(f, D)[0::2], (1500, True))
+
+    def test_500_tambem_no_limite_exato_segue_para_grupos(self):
+        f = Mock()
+        f.consultar.side_effect = [api.ErroHTTP500Temporario(), (300, [reg(0)]), api.ErroHTTP500Temporario()]
+        self.assertEqual(p.total_global(f, D)[0::2], (300, True))
 
     def test_sem_500_nao_muda(self):
         f = Mock()
         f.consultar.return_value = (2, [reg(0), reg(1)])
-        self.assertEqual(p.total_global(f, D)[0], 2)
+        self.assertEqual(p.total_global(f, D)[0::2], (2, False))
         f.consultar.assert_called_once_with(D)
+
+    def test_coleta_agrupa_e_confere_total_global(self):
+        us = usuarios(2)
+        todos = [reg(1, ""), reg(2, "u1"), reg(3, "u2")]
+        respostas = iter(
+            [
+                api.ErroHTTP500Temporario(),  # global
+                (3, todos[:1]),  # total com limite 1
+                api.ErroHTTP500Temporario(),  # limite exato
+                api.ErroHTTP500Temporario(),  # todos os usuários
+                api.ErroHTTP500Temporario(),  # "-" isolado
+                (1, [reg(1, "")]),  # "-" com limite 1 (total 1)
+                (2, [reg(2, "u1"), reg(3, "u2")]),  # demais usuários
+            ]
+        )
+
+        def resp(*a, **k):
+            r = next(respostas)
+            if isinstance(r, Exception):
+                raise r
+            return r
+
+        f = Mock()
+        f.usuarios.return_value = us
+        f.consultar.side_effect = resp
+        self.assertEqual(len(p.coletar(f, D, "geral", None)), 3)
+
+    def test_coleta_agrupada_com_total_diferente_falha(self):
+        us = usuarios(1)
+        respostas = iter(
+            [
+                api.ErroHTTP500Temporario(), (5, [reg(1, "")]), api.ErroHTTP500Temporario(),
+                api.ErroHTTP500Temporario(), api.ErroHTTP500Temporario(),
+                (1, [reg(1, "")]), (1, [reg(2, "u1")]),
+            ]
+        )
+
+        def resp(*a, **k):
+            r = next(respostas)
+            if isinstance(r, Exception):
+                raise r
+            return r
+
+        f = Mock()
+        f.usuarios.return_value = us
+        f.consultar.side_effect = resp
+        with self.assertRaises(v.Inconsistente):
+            p.coletar(f, D, "geral", None)
 
 
 class Janela(unittest.TestCase):

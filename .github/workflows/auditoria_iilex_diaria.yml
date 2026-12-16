@@ -42,12 +42,12 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        escopo: ${{ inputs.escopo && fromJSON(format('["{0}"]', inputs.escopo)) || fromJSON('["operacional","auxiliar","geral"]') }}
+        escopo: ${{ inputs.escopo && fromJSON(format('["{0}"]', inputs.escopo)) || fromJSON('["geral"]') }}
     concurrency:
       group: auditoria-iilex-diaria
       cancel-in-progress: false
     runs-on: ubuntu-latest
-    timeout-minutes: 42
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
         with:
@@ -63,6 +63,7 @@ jobs:
           ESCOPO: ${{ matrix.escopo }}
           DIA: ${{ inputs.dia }}
           JANELA_RECENTE_DIAS: '14'
+          IILEX_MAX_CHAMADAS: '90'
           ZERO_CONFIRMADO: ${{ vars.ZERO_CONFIRMADO }}
           IILEX_USERNAME: ${{ secrets.IILEX_USERNAME }}
           IILEX_PASSWORD: ${{ secrets.IILEX_PASSWORD }}
