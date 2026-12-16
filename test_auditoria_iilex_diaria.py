@@ -527,12 +527,12 @@ class TestesDataEHTTP(unittest.TestCase):
 
     def test_429_nao_repete_consulta(self):
         s = Mock()
-        s.post.return_value = Mock(status_code=429)
+        s.post.return_value = Mock(status_code=429, headers={"Retry-After": "3600"})
         auditoria = mod.AuditoriaIILEX()
         with (patch.object(mod, "criar_sessao_http", return_value=s),
               patch.object(mod, "fazer_login"),
               patch.object(mod.time, "sleep") as dormir):
-            with self.assertRaisesRegex(mod.ErroServidor, "HTTP 429"):
+            with self.assertRaisesRegex(mod.LimiteIILEX, "3600"):
                 auditoria.consultar(date(2026, 11, 10))
         self.assertEqual(auditoria.numero_consultas, 1)
         dormir.assert_not_called()
