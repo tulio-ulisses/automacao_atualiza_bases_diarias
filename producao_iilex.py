@@ -1,10 +1,12 @@
 """Entrada de produção com credenciais REST e transação no PostgreSQL."""
 
+import json
 import os
 import time
 import uuid
 from datetime import date, datetime, timedelta
 from functools import lru_cache
+from pathlib import Path
 
 import httpx
 import requests
@@ -79,6 +81,11 @@ class Fonte(v.Fonte):
         return super().usuarios()
 
 
+def acoes_conhecidas():
+    with open(Path(__file__).with_name("acoes_iilex.json"), encoding="utf-8") as arq:
+        return json.load(arq)
+
+
 def total_global(f, d):
     """Retorna (total, registros, agrupar). Se a consulta global der HTTP 500, obtém o
     total com limite 1 e tenta o limite exato; se ainda falhar, o total informado
@@ -119,9 +126,18 @@ def coletar(f, d, e, nomes):
         if len({u["id"] for u in usuarios}) != len(usuarios):
             raise v.Inconsistente("usuarios")
         # Isola o identificador especial só quando o grupo completo não cabe.
+        # "[Não informado]" (id "-") é coletado à parte: seu total é o global menos
+        # o que os demais usuários somam, e só se aceita o que fecha com isso.
+        outros = [u for u in usuarios if str(u["id"]) != "-"]
+        sem_nome = [u for u in usuarios if str(u["id"]) == "-"]
         f.agrupando = True
         try:
-            regs = v.geral(f, d, usuarios, False)
+            regs = v.geral(f, d, outros, False) if outros else []
+            esperado = n - len(regs)
+            if esperado < 0 or (esperado and not sem_nome):
+                raise v.Inconsistente("nao informado")
+            if esperado:
+                regs = regs + v.nao_informado_esperado(f, d, sem_nome[0], esperado, acoes_conhecidas())
         finally:
             f.agrupando = False
     if n != len(regs):

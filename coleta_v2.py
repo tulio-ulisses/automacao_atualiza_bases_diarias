@@ -87,12 +87,16 @@ class Fonte:
 
         return self.pedir(filtro)
 
-    def consultar(self, data_referencia, usuarios=None, limite=1000, descricao=""):
+    def consultar(self, data_referencia, usuarios=None, limite=1000, descricao="", acao=""):
+        payload = api.montar_payload(data_referencia, usuarios, limite)
+        if acao:
+            payload = [(k, acao) if k == "acao" else (k, x) for k, x in payload]
+
         def auditoria():
             r = self.s.post(
                 api.URL_AUDITORIA,
                 timeout=90,
-                data=api.montar_payload(data_referencia, usuarios, limite),
+                data=payload,
             )
             if r.history:
                 raise api.ErroAutenticacao()
@@ -134,6 +138,53 @@ def dividir(fonte, dia, usuarios, total=None):
     ).intersection(map(api.canonicalizar, b)):
         raise Inconsistente("partições")
     return a + b
+
+
+def particao_acao(fonte, dia, usuario, acao):
+    """Registros de um usuário para uma ação exata (o filtro de ação é exato)."""
+    try:
+        total, regs = fonte.consultar(dia, [usuario], 1000, acao=acao)
+        if total >= api.LIMITE_REQUISICAO or len(regs) != total:
+            raise Inconsistente("particao por acao")
+        return regs
+    except api.ErroHTTP500Temporario:
+        total, amostra = fonte.consultar(dia, [usuario], 1, acao=acao)
+        if total == 0 and not amostra:
+            return []
+        if not 0 < total < api.LIMITE_REQUISICAO or len(amostra) != 1:
+            raise Inconsistente("particao por acao")
+        if total == 1:
+            return amostra
+        t2, regs = fonte.consultar(dia, [usuario], total, acao=acao)
+        if t2 != total or len(regs) != total or api.canonicalizar(amostra[0]) not in set(map(api.canonicalizar, regs)):
+            raise Inconsistente("particao por acao")
+        return regs
+
+
+def nao_informado_esperado(fonte, dia, usuario, esperado, acoes):
+    """Registros de "[Não informado]" cujo total é conhecido por diferença: total
+    global menos o que os demais usuários somam. Se o iiLex responder 500 mesmo com
+    limite 1, coleta por ação exata e só aceita se a soma fechar com o esperado."""
+    try:
+        regs = nao_informado(fonte, dia, usuario)
+        if len(regs) != esperado:
+            raise Inconsistente("nao informado difere do esperado")
+        return regs
+    except api.ErroHTTP500Temporario:
+        pass
+    regs, vistos = [], set()
+    for acao in acoes:
+        for r in particao_acao(fonte, dia, usuario, acao):
+            c = api.canonicalizar(r)
+            if c in vistos:
+                raise Inconsistente("particoes por acao se sobrepoem")
+            vistos.add(c)
+            regs.append(r)
+        if len(regs) > esperado:
+            raise Inconsistente("nao informado excede o esperado")
+        if len(regs) == esperado:
+            return regs
+    raise Inconsistente("nao informado por acao nao fecha o total")
 
 
 def geral(fonte, dia, usuarios, raiz=True):
