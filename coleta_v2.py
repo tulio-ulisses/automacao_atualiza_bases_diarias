@@ -32,6 +32,8 @@ class ListaAusente(api.ErroServidorTemporario):
 
 
 class Fonte:
+    propagar = (api.LimiteIILEX, api.ErroAutenticacao)
+
     def __init__(self):
         self.s = api.criar_sessao_http()
         self.logada = False
