@@ -13,6 +13,20 @@ import coleta_v2 as v
 from coleta_v2 import api, normalizar
 
 
+# Dias sem expediente em 2026: um total zero só é aceito nesses dias ou quando
+# a data foi confirmada manualmente em ZERO_CONFIRMADO (AAAA-MM-DD,...).
+FERIADOS_2026 = {
+    date(2026, m, d)
+    for m, d in [(1, 1), (2, 16), (2, 17), (4, 3), (4, 21), (5, 1), (6, 4)]
+    + [(9, 7), (10, 12), (11, 2), (11, 20), (12, 24), (12, 25), (12, 31)]
+}
+
+
+def zero_plausivel(d):
+    confirmados = {x.strip() for x in os.getenv("ZERO_CONFIRMADO", "").split(",")}
+    return d.weekday() >= 5 or d in FERIADOS_2026 or str(d) in confirmados
+
+
 def repetir(fn):
     for i in range(3):
         try:
@@ -80,6 +94,8 @@ def coletar(f, d, e, nomes):
     if n != len(regs):
         raise v.Inconsistente("total global")
     if not n:
+        if not zero_plausivel(d):
+            raise v.Inconsistente("zero em dia útil sem confirmação")
         total, amostra = f.consultar(v.REF, None, 1)
         if not total or len(amostra) != 1:
             raise v.Inconsistente("zero sem referencia")
@@ -87,9 +103,18 @@ def coletar(f, d, e, nomes):
     return regs
 
 
+def janela():
+    """Recuperação recente (padrão) ou histórica, sem misturar as duas filas."""
+    hoje = datetime.now(v.FUSO).date()
+    dias = int(os.getenv("JANELA_RECENTE_DIAS") or 14)
+    if os.getenv("RECUPERACAO_HISTORICA") == "sim":
+        return dict(janela_fim=str(hoje - timedelta(days=dias + 1)))
+    return dict(janela_ini=str(hoje - timedelta(days=dias)))
+
+
 def tarefa(sb, f, dia, e, inicio):
     args = dict(escopo=e, chave=str(uuid.uuid4()), dia=dia)
-    res = rpc(sb, "reserva", **args)
+    res = rpc(sb, "reserva", **args, **({} if dia else janela()))
     if res.get("pular"):
         print("Sem pendência elegível", e, dia or "")
         return False
@@ -128,10 +153,32 @@ def main():
     elif modo != "recuperar":
         raise ValueError()
     f = Fonte()
+    max_datas = 1 if dia else int(os.getenv("MAX_DATAS") or 3)
+    max_min = int(os.getenv("MAX_MINUTOS") or 0)
+    parar_chamadas = int(os.getenv("PARAR_APOS_CHAMADAS") or 22)
+    toleradas = 3 if os.getenv("RECUPERACAO_HISTORICA") == "sim" else 0
+    falhas = 0
+    inicio_execucao = time.monotonic()
     try:
-        for _ in range(1 if dia else 3):
-            if f.chamadas >= 22 or not tarefa(sb, f, dia, e, inicio):
+        for _ in range(max_datas):
+            if f.chamadas >= parar_chamadas:
                 break
+            if max_min and time.monotonic() - inicio_execucao > max_min * 60:
+                print("Tempo máximo da rodada atingido")
+                break
+            try:
+                if not tarefa(sb, f, dia, e, inicio):
+                    break
+            except (api.LimiteIILEX, api.ErroAutenticacao):
+                raise
+            except Exception:
+                # Na recuperação histórica uma data com falha não impede as demais,
+                # mas a rodada termina com erro para que a pendência fique visível.
+                falhas += 1
+                if falhas > toleradas:
+                    raise
+        if falhas:
+            raise v.Inconsistente(f"{falhas} data(s) com falha")
     finally:
         f.s.close()
 

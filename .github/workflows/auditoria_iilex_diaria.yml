@@ -32,7 +32,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r requirements.txt pgserver==0.1.4
-      - run: python -m unittest test_auditoria_operacional test_coleta_v2 test_producao
+      - run: python -m unittest test_auditoria_operacional test_auditoria_iilex_diaria test_coleta_v2 test_producao test_indicadores
 
   coleta:
     needs: testes
@@ -62,9 +62,36 @@ jobs:
           MODO: ${{ (inputs.dia || (github.event_name == 'push' || github.event.schedule == '17 0,9,12,15,18,21 * * *')) && 'recuperar' || 'diario' }}
           ESCOPO: ${{ matrix.escopo }}
           DIA: ${{ inputs.dia }}
+          JANELA_RECENTE_DIAS: '14'
+          ZERO_CONFIRMADO: ${{ vars.ZERO_CONFIRMADO }}
           IILEX_USERNAME: ${{ secrets.IILEX_USERNAME }}
           IILEX_PASSWORD: ${{ secrets.IILEX_PASSWORD }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: python -u producao_iilex.py | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+
+  indicadores:
+    needs: [testes, coleta]
+    if: always() && needs.testes.result == 'success' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    name: indicadores
+    concurrency:
+      group: indicadores-iilex
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - name: Atualizar indicadores e conferir integridade
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: python -u indicadores_iilex.py | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash

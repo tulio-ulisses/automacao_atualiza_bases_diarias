@@ -38,10 +38,11 @@ class Fonte:
         self.s = api.criar_sessao_http()
         self.logada = False
         self.chamadas = 0
+        self.limite_chamadas = int(os.getenv("IILEX_MAX_CHAMADAS") or 32)
 
     def pedir(self, operacao):
         for tentativa in range(2):
-            if self.chamadas >= 32:
+            if self.chamadas >= self.limite_chamadas:
                 raise Inconsistente("orçamento esgotado")
             if self.chamadas:
                 time.sleep(120 if tentativa else 30)
@@ -93,23 +94,62 @@ class Fonte:
         return self.pedir(auditoria)
 
 
-def geral(fonte, dia, usuarios, raiz=True):
-    """Só aceita divisão reconciliada com o total global sem filtro."""
-    total, regs = fonte.consultar(dia, None if raiz else usuarios)
-    if total <= 1000:
-        if len(regs) != total:
-            raise Inconsistente("contagem")
-        return regs
+def nao_informado(fonte, dia, usuario):
+    """Isola o identificador especial quando o limite máximo provoca HTTP 500.
+
+    Consulta com limite 1 e depois com o limite exato. Só aceita contagem
+    explícita e coerente; nunca presume zero a partir de falha."""
+    n, amostra = fonte.consultar(dia, [usuario], 1)
+    if n == 0 and not amostra:
+        return []
+    if not 0 < n < api.LIMITE_REQUISICAO or len(amostra) != 1:
+        raise Inconsistente("nao informado")
+    if n == 1:
+        return amostra
+    total, regs = fonte.consultar(dia, [usuario], n)
+    if (
+        total != n
+        or len(regs) != n
+        or api.canonicalizar(amostra[0]) not in set(map(api.canonicalizar, regs))
+    ):
+        raise Inconsistente("nao informado")
+    return regs
+
+
+def dividir(fonte, dia, usuarios, total=None):
     if len(usuarios) < 2:
         raise Inconsistente("limite individual")
     meio = len(usuarios) // 2
     a = geral(fonte, dia, usuarios[:meio], False)
     b = geral(fonte, dia, usuarios[meio:], False)
-    if len(a) + len(b) != total or set(map(api.canonicalizar, a)).intersection(
-        map(api.canonicalizar, b)
-    ):
+    if (total is not None and len(a) + len(b) != total) or set(
+        map(api.canonicalizar, a)
+    ).intersection(map(api.canonicalizar, b)):
         raise Inconsistente("partições")
     return a + b
+
+
+def geral(fonte, dia, usuarios, raiz=True):
+    """Só aceita divisão reconciliada com o total global sem filtro.
+
+    HTTP 500 persistente em um grupo (sem total do pai) divide o grupo; cada
+    folha precisa conferir seu próprio total e o chamador confere o total
+    global. Um usuário isolado com falha só é aceito para [Não informado]."""
+    try:
+        total, regs = fonte.consultar(dia, None if raiz else usuarios)
+    except api.ErroHTTP500Temporario:
+        if raiz:
+            raise
+        if len(usuarios) == 1:
+            if str(usuarios[0]["id"]) == "-":
+                return nao_informado(fonte, dia, usuarios[0])
+            raise
+        return dividir(fonte, dia, usuarios)
+    if total <= 1000:
+        if len(regs) != total:
+            raise Inconsistente("contagem")
+        return regs
+    return dividir(fonte, dia, usuarios, total)
 
 
 def configuracao():

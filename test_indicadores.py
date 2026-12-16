@@ -1,0 +1,174 @@
+import os
+import unittest
+from datetime import date
+from unittest.mock import Mock, patch
+
+import auditoria_iilex_diaria as api
+import coleta_v2 as v
+import indicadores_iilex as ind
+import producao_iilex as p
+
+D = date(2026, 12, 15)
+
+
+def reg(i, user="x"):
+    return {"id": i, "usuario": user, "data": "2026-12-15 10:00:00"}
+
+
+def usuarios(n, especial=True):
+    lista = [{"id": str(i), "nome": f"u{i}"} for i in range(1, n + 1)]
+    return ([{"id": "-", "nome": "[Não informado]"}] if especial else []) + lista
+
+
+class Fallback500(unittest.TestCase):
+    def fonte(self, respostas):
+        f = Mock()
+        f.consultar.side_effect = respostas
+        return f
+
+    def test_nao_informado_limite_exato(self):
+        u = {"id": "-", "nome": "[Não informado]"}
+        regs = [reg(1, ""), reg(2, ""), reg(3, "")]
+        f = self.fonte([(3, regs[:1]), (3, regs)])
+        self.assertEqual(v.nao_informado(f, D, u), regs)
+        self.assertEqual(f.consultar.call_args_list[1].args, (D, [u], 3))
+
+    def test_nao_informado_contagem_incoerente(self):
+        u = {"id": "-", "nome": "[Não informado]"}
+        f = self.fonte([(3, [reg(1, "")]), (3, [reg(1, "")])])
+        with self.assertRaises(v.Inconsistente):
+            v.nao_informado(f, D, u)
+
+    def test_nao_informado_acima_do_limite_nao_e_aceito(self):
+        u = {"id": "-", "nome": "[Não informado]"}
+        f = self.fonte([(1500, [reg(1, "")])])
+        with self.assertRaises(v.Inconsistente):
+            v.nao_informado(f, D, u)
+
+    def test_geral_divide_em_500_e_isola_especial(self):
+        us = usuarios(1)  # "-" e "1"
+        f = self.fonte(
+            [
+                api.ErroHTTP500Temporario(),  # grupo [-,1]
+                api.ErroHTTP500Temporario(),  # "-" isolado
+                (1, [reg(1, "")]),  # limite 1 do "-"
+                (1, [reg(2, "u1")]),  # "1"
+            ]
+        )
+        regs = v.geral(f, D, us, False)
+        self.assertEqual(len(regs), 2)
+
+    def test_500_em_usuario_comum_nao_vira_zero(self):
+        f = self.fonte([api.ErroHTTP500Temporario()])
+        with self.assertRaises(api.ErroHTTP500Temporario):
+            v.geral(f, D, [{"id": "7", "nome": "u7"}], False)
+
+    def test_500_na_raiz_continua_pendente(self):
+        f = self.fonte([api.ErroHTTP500Temporario()])
+        with self.assertRaises(api.ErroHTTP500Temporario):
+            v.geral(f, D, usuarios(3))
+
+    def test_particoes_acima_do_limite_conferem_total(self):
+        us = usuarios(1, especial=False) + [{"id": "2", "nome": "u2"}]
+        f = self.fonte([(1200, [reg(0)] * 1000), (600, [reg(i) for i in range(600)]), (600, [reg(i + 1000) for i in range(600)])])
+        self.assertEqual(len(v.geral(f, D, us, False)), 1200)
+        f = self.fonte([(1200, [reg(0)] * 1000), (600, [reg(i) for i in range(600)]), (500, [reg(i + 1000) for i in range(500)])])
+        with self.assertRaises(v.Inconsistente):
+            v.geral(f, D, us, False)
+
+
+class ZeroEmDiaUtil(unittest.TestCase):
+    def test_zero_plausivel(self):
+        self.assertFalse(p.zero_plausivel(date(2026, 3, 10)))  # terça
+        self.assertTrue(p.zero_plausivel(date(2026, 3, 14)))  # sábado
+        self.assertTrue(p.zero_plausivel(date(2026, 9, 7)))  # feriado
+        with patch.dict(os.environ, {"ZERO_CONFIRMADO": "2026-03-10"}):
+            self.assertTrue(p.zero_plausivel(date(2026, 3, 10)))
+
+    def test_coleta_zero_em_dia_util_exige_confirmacao(self):
+        f = Mock()
+        f.consultar.return_value = (0, [])
+        with self.assertRaises(v.Inconsistente):
+            p.coletar(f, date(2026, 3, 10), "geral", None)
+        f.consultar.assert_called_once()
+
+
+class Janela(unittest.TestCase):
+    def test_janelas_nao_se_misturam(self):
+        with patch.dict(os.environ, {"JANELA_RECENTE_DIAS": "14"}, clear=False):
+            os.environ.pop("RECUPERACAO_HISTORICA", None)
+            self.assertEqual(list(p.janela()), ["janela_ini"])
+            os.environ["RECUPERACAO_HISTORICA"] = "sim"
+            self.assertEqual(list(p.janela()), ["janela_fim"])
+
+
+class Indicadores(unittest.TestCase):
+    def sb(self, filas, integridade, resumo):
+        sb = Mock()
+        chamadas = {"operacao_processar_fila": list(filas)}
+
+        def rpc(nome, dados):
+            m = Mock()
+            if nome == "operacao_processar_fila":
+                m.execute.return_value.data = chamadas[nome].pop(0)
+            elif nome == "operacao_verificar_integridade":
+                m.execute.return_value.data = integridade
+            else:
+                m.execute.return_value.data = resumo
+            return m
+
+        sb.rpc.side_effect = rpc
+        return sb
+
+    def test_processa_fila_ate_esvaziar(self):
+        sb = self.sb(
+            [
+                {"itens": [{"dia": "2026-12-15", "resultado": "CALCULADO"}] * 5, "processadas": 5, "fila_restante": 2},
+                {"itens": [{"dia": "2026-12-14", "resultado": "CALCULADO"}], "processadas": 1, "fila_restante": 0},
+            ],
+            [],
+            {},
+        )
+        total, erros = ind.processar(sb)
+        self.assertEqual((total, erros), (6, []))
+
+    def test_erro_de_calculo_e_registrado(self):
+        sb = self.sb([{"itens": [{"dia": "2026-12-15", "resultado": "ERRO"}], "processadas": 1, "fila_restante": 0}], [], {})
+        self.assertEqual(ind.processar(sb)[1], ["2026-12-15"])
+
+    def test_falha_se_dia_anterior_nao_calculado(self):
+        sb = self.sb(
+            [{"itens": [], "processadas": 0, "fila_restante": 0}],
+            [{"verificacao": "x", "status": "OK"}],
+            {"situacao_ontem": "ERRO_DE_COLETA"},
+        )
+        with patch.object(api, "url_supabase", "u"), patch.object(api, "token_supabase", "t"), patch.object(
+            api, "create_client", return_value=sb
+        ):
+            self.assertEqual(ind.main(), 1)
+
+    def test_sucesso(self):
+        sb = self.sb(
+            [{"itens": [], "processadas": 0, "fila_restante": 0}],
+            [{"verificacao": "x", "status": "OK"}],
+            {"situacao_ontem": "CALCULADO"},
+        )
+        with patch.object(api, "url_supabase", "u"), patch.object(api, "token_supabase", "t"), patch.object(
+            api, "create_client", return_value=sb
+        ):
+            self.assertEqual(ind.main(), 0)
+
+    def test_falha_de_integridade(self):
+        sb = self.sb(
+            [{"itens": [], "processadas": 0, "fila_restante": 0}],
+            [{"verificacao": "duplicidade", "status": "FALHA"}],
+            {"situacao_ontem": "CALCULADO"},
+        )
+        with patch.object(api, "url_supabase", "u"), patch.object(api, "token_supabase", "t"), patch.object(
+            api, "create_client", return_value=sb
+        ):
+            self.assertEqual(ind.main(), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
