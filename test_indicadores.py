@@ -77,6 +77,37 @@ class Fallback500(unittest.TestCase):
             v.geral(f, D, us, False)
 
 
+class ListaDeUsuarios(unittest.TestCase):
+    def fonte(self, texto, historico=()):
+        with patch.object(v.time, "sleep"):
+            f = v.Fonte()
+        f.logada = True
+        f.s = Mock()
+        f.s.get.return_value = Mock(status_code=200, headers={}, history=list(historico), text=texto)
+        return f
+
+    PAGINA = (
+        '<form><input type="password" name="nova"></form>'
+        '<select id="idusuario"><option value="-">[Não informado]</option>'
+        '<option value="7">Fulano</option></select>'
+    )
+
+    def test_campo_de_senha_com_lista_presente_nao_e_logout(self):
+        with patch.object(v.time, "sleep"):
+            usuarios = self.fonte(self.PAGINA).usuarios()
+        self.assertEqual([u["id"] for u in usuarios], ["-", "7"])
+
+    def test_pagina_de_login_continua_falhando(self):
+        f = self.fonte('<input type="password" name="senha">')
+        with patch.object(v.time, "sleep"), self.assertRaises(api.ErroAutenticacao):
+            f.usuarios()
+
+    def test_redirecionamento_sem_lista_continua_falhando(self):
+        f = self.fonte("<html></html>", historico=[Mock()])
+        with patch.object(v.time, "sleep"), self.assertRaises(api.ErroAutenticacao):
+            f.usuarios()
+
+
 class ZeroEmDiaUtil(unittest.TestCase):
     def test_zero_plausivel(self):
         self.assertFalse(p.zero_plausivel(date(2026, 3, 10)))  # terça
