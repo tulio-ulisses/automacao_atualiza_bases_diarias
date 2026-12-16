@@ -150,7 +150,12 @@ def geral(fonte, dia, usuarios, raiz=True):
         if len(usuarios) == 1:
             # Mesmo recurso do usuário sem nome: total com limite 1 e depois limite
             # exato, com conferência. Nunca assume zero quando o iiLex falha.
-            return nao_informado(fonte, dia, usuarios[0])
+            try:
+                return nao_informado(fonte, dia, usuarios[0])
+            except api.ErroHTTP500Temporario:
+                # Só o identificador interno do cadastro; sem nome, sem conteúdo.
+                print(f"DIAGNOSTICO 500: usuario id={usuarios[0]['id']} falhou isolado em {dia}", flush=True)
+                raise
         return dividir(fonte, dia, usuarios)
     if total <= 1000:
         if len(regs) != total:
