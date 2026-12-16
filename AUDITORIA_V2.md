@@ -66,7 +66,7 @@ Em Linux com Python 3.12 e sockets locais disponíveis, executar
 ## Indicadores, recuperação histórica e monitoramento
 
 - Após a coleta, o job `indicadores` roda `indicadores_iilex.py`, que consome a fila `coleta_iilex.fila` com `operacao_processar_fila`, reprocessa pendências dentro da janela e confere `operacao_verificar_integridade`. O job falha se o dia anterior não estiver calculado ou se houver falha de integridade. Carga incompleta nunca é tratada como sucesso.
-- A coleta diária (03:17 em Recife) e a recuperação recente (últimos 14 dias) são separadas da recuperação histórica (`recuperacao_historica_iilex.yml`, escopo `geral`, com limite de tempo). A reserva aceita `janela_ini` e `janela_fim`; o piso padrão é 01/01/2026.
+- A coleta diária (03:17 em Recife) e a recuperação recente (últimos 14 dias) são separadas da recuperação histórica (`recuperacao_historica_iilex.yml`, escopo `geral`, com limite de tempo). A reserva aceita `janela_ini` e `janela_fim`; o piso padrão é 01/06/2026 (escopo definido pelo usuário; datas anteriores não são recuperadas).
 - Fallback do HTTP 500: um grupo que retorna 500 é dividido ao meio; o identificador especial `-` ("[Não informado]") é consultado com limite 1 e depois com o limite exato. Um 500 em usuário comum nunca vira total zero.
 - Total zero em dia útil que não seja feriado é rejeitado como inconsistente, a menos que a data conste na variável de repositório `ZERO_CONFIRMADO` (AAAA-MM-DD separados por vírgula).
 - Variáveis de ajuste: `MAX_DATAS`, `MAX_MINUTOS`, `IILEX_MAX_CHAMADAS`, `PARAR_APOS_CHAMADAS`, `JANELA_RECENTE_DIAS`, `RECUPERACAO_HISTORICA`. `IILEX_PAUSAR=sim` suspende a coleta.
