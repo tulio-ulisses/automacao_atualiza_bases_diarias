@@ -192,6 +192,9 @@ def coletar_escopo(
             p.registros = regs
             p.status = "validada"
         except Exception as exc:
+            # O orquestrador precisa do Retry-After original para pausar os demais jobs.
+            if isinstance(exc, getattr(auditoria, "propagar", ())):
+                raise
             # Não incluir corpo HTTP, usuário, senha, token ou payload na saída.
             # O motivo seguro do próprio validador pode ser mostrado; falhas
             # externas são resumidas pelo tipo, sem dados sensíveis.
