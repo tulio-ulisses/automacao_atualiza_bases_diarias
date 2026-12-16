@@ -125,6 +125,7 @@ class Integracao(unittest.TestCase):
     def setUpClass(cls):
         cls.p = pgserver.get_server(Path(tempfile.mkdtemp()))
         cls.c = psycopg.connect(cls.p.get_uri(), autocommit=True)
+        cls.c.execute("create role anon;create role authenticated;create role service_role")
         cls.c.execute(DDL)
         cls.c.execute(Path("auditoria_v2.sql").read_text())
         cls.addClassCleanup(cls.c.close)
