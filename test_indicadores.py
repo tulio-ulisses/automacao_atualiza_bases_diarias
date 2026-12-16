@@ -124,6 +124,32 @@ class ZeroEmDiaUtil(unittest.TestCase):
         f.consultar.assert_called_once()
 
 
+class GlobalCom500(unittest.TestCase):
+    def test_500_global_usa_limite_exato(self):
+        regs = [reg(i) for i in range(3)]
+        f = Mock()
+        f.consultar.side_effect = [api.ErroHTTP500Temporario(), (3, regs[:1]), (3, regs)]
+        self.assertEqual(p.total_global(f, D), (3, regs))
+        self.assertEqual(f.consultar.call_args_list[2].args, (D, None, 3))
+
+    def test_500_global_total_divergente(self):
+        f = Mock()
+        f.consultar.side_effect = [api.ErroHTTP500Temporario(), (3, [reg(0)]), (4, [reg(0)] * 4)]
+        with self.assertRaises(v.Inconsistente):
+            p.total_global(f, D)
+
+    def test_500_global_acima_do_limite_segue_para_grupos(self):
+        f = Mock()
+        f.consultar.side_effect = [api.ErroHTTP500Temporario(), (1500, [reg(0)])]
+        self.assertEqual(p.total_global(f, D)[0], 1500)
+
+    def test_sem_500_nao_muda(self):
+        f = Mock()
+        f.consultar.return_value = (2, [reg(0), reg(1)])
+        self.assertEqual(p.total_global(f, D)[0], 2)
+        f.consultar.assert_called_once_with(D)
+
+
 class Janela(unittest.TestCase):
     def test_janelas_nao_se_misturam(self):
         with patch.dict(os.environ, {"JANELA_RECENTE_DIAS": "14"}, clear=False):

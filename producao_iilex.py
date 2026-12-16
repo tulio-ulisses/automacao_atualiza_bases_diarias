@@ -79,12 +79,33 @@ class Fonte(v.Fonte):
         return super().usuarios()
 
 
+def total_global(f, d):
+    """Consulta global; se o iiLex responder 500, obtém o total com limite 1 e
+    busca com o limite exato (mesmo recurso usado para o usuário sem nome)."""
+    try:
+        return f.consultar(d)
+    except api.ErroHTTP500Temporario:
+        n, amostra = f.consultar(d, None, 1)
+        if n <= 1 or n > api.LIMITE_REQUISICAO:
+            if n and len(amostra) != 1:
+                raise v.Inconsistente("amostra global")
+            return n, amostra
+        total, regs = f.consultar(d, None, n)
+        if (
+            total != n
+            or len(regs) != n
+            or api.canonicalizar(amostra[0]) not in set(map(api.canonicalizar, regs))
+        ):
+            raise v.Inconsistente("global limite exato")
+        return n, regs
+
+
 def coletar(f, d, e, nomes):
     if e != "geral":
         grupo = resolver(nomes, f.usuarios(), e)
         return v.extrair(f, d, e, {e: grupo})
     # Sem filtro, incluindo eventos sem autor. O total global é obrigatório.
-    n, regs = f.consultar(d)
+    n, regs = total_global(f, d)
     if n > 1000:
         usuarios = f.usuarios()
         if len({u["id"] for u in usuarios}) != len(usuarios):
