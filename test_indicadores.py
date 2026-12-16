@@ -203,6 +203,28 @@ class GlobalCom500(unittest.TestCase):
             p.coletar(f, D, "geral", None)
 
 
+class SemRepeticaoEmGrupos(unittest.TestCase):
+    def test_500_em_grupos_nao_repete(self):
+        with patch.object(v.time, "sleep") as dormir:
+            f = v.Fonte()
+            f.logada = True
+            f.agrupando = True
+            op = Mock(side_effect=api.ErroHTTP500Temporario(), __name__="op")
+            with self.assertRaises(api.ErroHTTP500Temporario):
+                f.pedir(op)
+        self.assertEqual(op.call_count, 1)
+        self.assertFalse(any(c.args == (120,) for c in dormir.call_args_list))
+
+    def test_500_fora_de_grupos_repete_uma_vez(self):
+        with patch.object(v.time, "sleep"):
+            f = v.Fonte()
+            f.logada = True
+            op = Mock(side_effect=api.ErroHTTP500Temporario(), __name__="op")
+            with self.assertRaises(api.ErroHTTP500Temporario):
+                f.pedir(op)
+        self.assertEqual(op.call_count, 2)
+
+
 class Janela(unittest.TestCase):
     def test_janelas_nao_se_misturam(self):
         with patch.dict(os.environ, {"JANELA_RECENTE_DIAS": "14"}, clear=False):

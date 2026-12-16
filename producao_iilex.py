@@ -119,7 +119,11 @@ def coletar(f, d, e, nomes):
         if len({u["id"] for u in usuarios}) != len(usuarios):
             raise v.Inconsistente("usuarios")
         # Isola o identificador especial só quando o grupo completo não cabe.
-        regs = v.geral(f, d, usuarios, False)
+        f.agrupando = True
+        try:
+            regs = v.geral(f, d, usuarios, False)
+        finally:
+            f.agrupando = False
     if n != len(regs):
         raise v.Inconsistente("total global")
     if not n:
